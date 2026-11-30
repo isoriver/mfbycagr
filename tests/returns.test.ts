@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeReturns, cagr, parseNavDate } from "../src/lib/returns.ts";
+import { computeReturns, cagr, parseNavDate, mergeNavPoints } from "../src/lib/returns.ts";
 
 test("cagr basic doubling over 5 years", () => {
   const v = cagr(100, 200, 5);
@@ -146,4 +146,21 @@ test("spark returns up to 30 points oldest->newest", () => {
   const r = computeReturns(many);
   assert.equal(r.spark.length, 30);
   assert.ok(r.spark[0] <= r.spark[r.spark.length - 1] || r.spark.length === 30);
+});
+
+test("mergeNavPoints unions series and lets the patch win on the same date", () => {
+  const cached = [
+    { date: "21-08-2026", nav: "100.0000" },
+    { date: "01-01-2020", nav: "50.0000" },
+  ];
+  const patch = [
+    { date: "23-11-2026", nav: "110.0000" },
+    { date: "21-08-2026", nav: "100.5000" },
+  ];
+  const merged = mergeNavPoints(cached, patch);
+  assert.deepEqual(
+    merged.map((p) => p.date),
+    ["23-11-2026", "21-08-2026", "01-01-2020"],
+  );
+  assert.equal(merged[1].nav, "100.5000");
 });

@@ -55,6 +55,22 @@ export function toIsoDate(dt: Date): string {
   return dt.toISOString().slice(0, 10);
 }
 
+/**
+ * Merge two NAV series. Duplicate dates keep the later argument's value.
+ * Result is newest-first, matching MFapi responses.
+ */
+export function mergeNavPoints(a: NavPoint[], b: NavPoint[]): NavPoint[] {
+  const map = new Map<string, NavPoint>();
+  for (const row of [...a, ...b]) {
+    const dt = parseNavDate(row.date);
+    if (!dt) continue;
+    map.set(toIsoDate(dt), row);
+  }
+  return [...map.entries()]
+    .sort(([left], [right]) => (left < right ? 1 : left > right ? -1 : 0))
+    .map(([, row]) => row);
+}
+
 /** Annualised CAGR as a percentage. Returns null on invalid inputs. */
 export function cagr(startNav: number, endNav: number, years: number): number | null {
   if (!(startNav > 0) || !(endNav > 0) || !(years > 0)) return null;

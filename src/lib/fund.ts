@@ -53,6 +53,14 @@ export async function resolveFund(code: string | number): Promise<ResolvedFund |
       };
       // Split-adjusted so the chart is continuous across re-denominations (no fake cliff).
       const navHistory = splitAdjustedSeries(detail.data);
+      // A stuck HTTP cache can hand back an older history than the dataset row.
+      // CAGR must follow the newer NAV date, not whichever response arrived first.
+      if (existing?.navDate && summary.navDate && existing.navDate > summary.navDate) {
+        return {
+          summary: existing,
+          navHistory: existing.spark.map((nav, i) => ({ date: `pt-${i}`, nav })),
+        };
+      }
       return { summary, navHistory: downsample(navHistory, 500) };
     }
   } catch {

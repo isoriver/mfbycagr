@@ -2,10 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Dataset, FundSummary, Period } from "./types";
 import { hasRecentNav } from "./freshness.ts";
+import { isRankableName } from "./eligibility.ts";
 
 const DATA_DIR = path.join(process.cwd(), "src", "data");
 
 let cached: Dataset | null = null;
+let cachedFile = "";
+let cachedMtime = -1;
 
 /**
  * Fund scheme codes with demonstrably incorrect CAGR data.
@@ -15,25 +18,35 @@ let cached: Dataset | null = null;
 const EXCLUDED_CODES = new Set([145536, 145535, 145538, 145539, 145537, 145547]);
 
 /**
- * Returns true for Regular Plan funds. Direct plans, ETFs, and unlabelled
- * funds are kept. We surface only Direct plans to avoid cluttering rankings
- * with near-duplicate Regular/Direct pairs.
- */
-function isRegularPlan(name: string): boolean {
-  return /\bregular\b/i.test(name);
-}
-
-/**
  * Load the precomputed dataset. Prefers the real `funds-summary.json` (produced by
  * `npm run build:data`); falls back to the committed sample so the site renders offline.
  */
-export function getDataset(): Dataset {
-  if (cached) return cached;
+function datasetPath(): string {
   const real = path.join(DATA_DIR, "funds-summary.json");
   const sample = path.join(DATA_DIR, "funds-summary.sample.json");
-  const file = fs.existsSync(real) ? real : sample;
+  return fs.existsSync(real) ? real : sample;
+}
+
+function clearDerived(): void {
+  fundsCache = null;
+  byCodeCache = null;
+  byCategoryCache = null;
+  byHouseCache = null;
+  categoriesCache = null;
+  housesCache = null;
+}
+
+export function getDataset(): Dataset {
+  const file = datasetPath();
+  const mtime = fs.statSync(file).mtimeMs;
+  if (cached && cachedFile === file && cachedMtime === mtime) return cached;
   const raw = fs.readFileSync(file, "utf8");
   cached = JSON.parse(raw) as Dataset;
+  cachedFile = file;
+  cachedMtime = mtime;
+  // The summary file is replaced by the data build. Drop every memoized view
+  // or rankings keep serving the previous process's CAGR.
+  clearDerived();
   return cached;
 }
 
@@ -49,18 +62,30 @@ let byHouseCache: Map<string, FundSummary[]> | null = null;
 let categoriesCache: CategoryInfo[] | null = null;
 let housesCache: HouseInfo[] | null = null;
 
+/** Dataset generation time, used as "today" when judging NAV recency. */
+function datasetAsOf(): Date {
+  const parsed = new Date(getDataset().meta.generatedAt);
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
 export function getAllFunds(): FundSummary[] {
+  getDataset();
   if (fundsCache) return fundsCache;
+  // Recency is relative to when this snapshot was built, not wall-clock now.
+  // Otherwise a dataset older than MAX_NAV_AGE_DAYS empties search, rankings,
+  // and every listing — even though those NAVs were current at generation time.
+  const asOf = datasetAsOf();
   fundsCache = getDataset().funds.filter(
     (fund) =>
-      hasRecentNav(fund.navDate) &&
+      hasRecentNav(fund.navDate, asOf) &&
       !EXCLUDED_CODES.has(fund.code) &&
-      !isRegularPlan(fund.name),
+      isRankableName(fund.name),
   );
   return fundsCache;
 }
 
 export function getFundByCode(code: number | string): FundSummary | undefined {
+  getDataset();
   if (!byCodeCache) {
     byCodeCache = new Map(getAllFunds().map((f) => [f.code, f]));
   }
@@ -184,6 +209,7 @@ export const ASSET_TYPES = ["Equity", "Debt", "Hybrid", "Other", "Solution Orien
 export type AssetType = (typeof ASSET_TYPES)[number];
 
 export function getCategories(): CategoryInfo[] {
+  getDataset();
   if (categoriesCache) return categoriesCache;
   const map = new Map<string, CategoryInfo>();
   for (const f of getAllFunds()) {
@@ -206,6 +232,7 @@ export function getCategoryBySlug(slug: string): CategoryInfo | undefined {
 }
 
 export function getFundsByCategory(slug: string): FundSummary[] {
+  getDataset();
   if (!byCategoryCache) {
     byCategoryCache = new Map();
     for (const f of getAllFunds()) {
@@ -224,6 +251,7 @@ export interface HouseInfo {
 }
 
 export function getHouses(): HouseInfo[] {
+  getDataset();
   if (housesCache) return housesCache;
   const map = new Map<string, HouseInfo>();
   for (const f of getAllFunds()) {
@@ -241,6 +269,7 @@ export function getHouseBySlug(slug: string): HouseInfo | undefined {
 }
 
 export function getFundsByHouse(slug: string): FundSummary[] {
+  getDataset();
   if (!byHouseCache) {
     byHouseCache = new Map();
     for (const f of getAllFunds()) {

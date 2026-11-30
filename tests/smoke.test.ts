@@ -4,6 +4,7 @@ import { slugify, cleanCategory, assetType, deriveHouse } from "../src/lib/slug.
 import {
   getAllFunds,
   getCategories,
+  getDataset,
   getHouses,
   rankByPeriod,
   paginate,
@@ -40,6 +41,19 @@ test("hasRecentNav excludes discontinued and invalid NAV dates", () => {
   assert.equal(hasRecentNav("2016-11-25", now), false);
   assert.equal(hasRecentNav("2026-02-31", now), false);
   assert.equal(hasRecentNav("not-a-date", now), false);
+});
+
+test("getAllFunds stays populated when the snapshot is older than the NAV window", () => {
+  const { meta } = getDataset();
+  const generated = new Date(meta.generatedAt).getTime();
+  assert.ok(Number.isFinite(generated));
+  // Wall clock may be months after generatedAt; listings must still return funds
+  // that were current when the snapshot was written.
+  const funds = getAllFunds();
+  assert.ok(funds.length >= 10);
+  for (const fund of funds.slice(0, 50)) {
+    assert.equal(hasRecentNav(fund.navDate, new Date(meta.generatedAt)), true);
+  }
 });
 
 test("dataset loads sample and indexes build", () => {
